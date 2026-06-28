@@ -1,0 +1,705 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dify ChatBot - AI 智能助手</title>
+  <style>
+    /* ===== 基础重置 ===== */
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { background: #eef1f5; min-height: 100vh; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+
+    /* ===== 全局布局 ===== */
+    .app-container {
+      display: flex; justify-content: center; align-items: center;
+      min-height: 100vh; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      padding: 20px; position: relative;
+    }
+
+    /* ===== 侧边栏切换按钮 ===== */
+    .sidebar-toggle {
+      position: fixed; top: 16px; left: 16px; width: 44px; height: 44px;
+      border-radius: 12px; background: rgba(255,255,255,0.25); color: white;
+      border: 1px solid rgba(255,255,255,0.3); font-size: 20px; cursor: pointer;
+      display: flex; align-items: center; justify-content: center; z-index: 100;
+      backdrop-filter: blur(10px); transition: background 0.2s;
+    }
+    .sidebar-toggle:hover { background: rgba(255,255,255,0.4); }
+
+    /* ===== 侧边栏遮罩 ===== */
+    .sidebar-overlay {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.4); z-index: 200;
+      animation: fadeIn 0.2s ease;
+    }
+
+    /* ===== 会话列表侧边栏 ===== */
+    .conversation-sidebar {
+      position: fixed; left: -320px; top: 0; bottom: 0; width: 300px; background: white;
+      z-index: 300; display: flex; flex-direction: column;
+      box-shadow: 4px 0 20px rgba(0,0,0,0.15);
+      transition: left 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .conversation-sidebar.open { left: 0; }
+
+    .sidebar-header {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 20px 16px 12px; border-bottom: 1px solid #eee;
+    }
+    .sidebar-header h3 { margin: 0; font-size: 18px; color: #333; }
+    .sidebar-close {
+      background: none; border: none; font-size: 20px; color: #999; cursor: pointer;
+      padding: 4px 8px; border-radius: 6px; transition: background 0.2s;
+    }
+    .sidebar-close:hover { background: #f0f0f0; }
+
+    .sidebar-new-chat {
+      margin: 12px 16px; padding: 10px 16px;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      color: white; border: none; border-radius: 10px; font-size: 15px;
+      cursor: pointer; transition: opacity 0.2s;
+    }
+    .sidebar-new-chat:hover { opacity: 0.9; }
+
+    .sidebar-list { flex: 1; overflow-y: auto; padding: 0 8px; }
+    .sidebar-list::-webkit-scrollbar { width: 4px; }
+    .sidebar-list::-webkit-scrollbar-thumb { background: #ddd; border-radius: 2px; }
+
+    .sidebar-loading, .sidebar-empty {
+      text-align: center; padding: 40px 20px; color: #999; font-size: 14px;
+    }
+
+    .sidebar-error { padding: 16px; color: #d32f2f; font-size: 14px; text-align: center; }
+    .sidebar-error button {
+      display: block; margin: 8px auto 0; padding: 6px 16px; background: #d32f2f;
+      color: white; border: none; border-radius: 6px; cursor: pointer; font-size: 13px;
+    }
+
+    .sidebar-item {
+      display: flex; align-items: center; gap: 10px; padding: 12px; margin: 2px 0;
+      border-radius: 10px; cursor: pointer; transition: background 0.2s;
+    }
+    .sidebar-item:hover { background: #f5f5f5; }
+    .sidebar-item.active { background: #f0f0ff; }
+    .sidebar-item-icon { font-size: 18px; flex-shrink: 0; }
+    .sidebar-item-content { flex: 1; min-width: 0; }
+    .sidebar-item-name {
+      font-size: 14px; font-weight: 500; color: #333;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .sidebar-item-preview {
+      font-size: 12px; color: #999; margin-top: 2px;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .sidebar-item-time { font-size: 11px; color: #bbb; flex-shrink: 0; }
+
+    /* ===== 聊天面板 ===== */
+    .chat-panel {
+      width: 100%; max-width: 720px; height: 90vh; max-height: 800px;
+      background: #fff; border-radius: 16px; box-shadow: 0 20px 60px rgba(0,0,0,0.15);
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+
+    /* ===== 头部 ===== */
+    .chat-header {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 16px 20px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      color: white; flex-shrink: 0;
+    }
+    .chat-header h2 { font-size: 18px; font-weight: 600; margin: 0; }
+    .header-actions { display: flex; align-items: center; gap: 10px; }
+    .conv-badge {
+      font-size: 12px; background: rgba(255,255,255,0.2); padding: 4px 10px;
+      border-radius: 12px; color: rgba(255,255,255,0.9);
+    }
+    .new-chat-btn {
+      background: rgba(255,255,255,0.2); color: white;
+      border: 1px solid rgba(255,255,255,0.3); padding: 6px 14px;
+      border-radius: 8px; font-size: 13px; cursor: pointer; transition: background 0.2s;
+    }
+    .new-chat-btn:hover { background: rgba(255,255,255,0.35); }
+
+    /* ===== 消息列表 ===== */
+    .messages-container {
+      flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column;
+      gap: 16px; background: #f7f8fc;
+    }
+    .messages-container::-webkit-scrollbar { width: 6px; }
+    .messages-container::-webkit-scrollbar-thumb { background: #ccc; border-radius: 3px; }
+
+    /* ===== 欢迎页面 ===== */
+    .welcome-message { text-align: center; padding: 40px 20px; margin: auto; }
+    .welcome-icon { font-size: 56px; margin-bottom: 16px; }
+    .welcome-message h3 { font-size: 22px; color: #333; margin-bottom: 8px; }
+    .welcome-message p { color: #888; font-size: 15px; margin-bottom: 24px; }
+    .suggestions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+    .suggestions button {
+      padding: 10px 20px; background: white; border: 1px solid #e0e0e0;
+      border-radius: 20px; font-size: 14px; color: #555; cursor: pointer;
+      transition: all 0.2s;
+    }
+    .suggestions button:hover { background: #667eea; color: white; border-color: #667eea; }
+
+    /* ===== 消息行 ===== */
+    .message-row {
+      display: flex; gap: 10px; align-items: flex-start;
+      animation: fadeIn 0.3s ease;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .message-row.user { flex-direction: row-reverse; }
+    .avatar {
+      width: 36px; height: 36px; border-radius: 50%; display: flex;
+      align-items: center; justify-content: center; font-size: 20px;
+      flex-shrink: 0; background: #f0f0f0;
+    }
+    .message-row.user .avatar { background: #667eea; }
+
+    /* ===== 气泡 ===== */
+    .bubble { max-width: 75%; padding: 12px 16px; border-radius: 16px; position: relative; }
+    .user-bubble { background: #667eea; color: white; border-bottom-right-radius: 4px; }
+    .ai-bubble {
+      background: white; color: #333; border-bottom-left-radius: 4px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+    }
+    .bubble-content { font-size: 15px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
+    .bubble-footer { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; }
+    .user-bubble .bubble-footer { justify-content: flex-end; }
+    .copy-btn {
+      background: none; border: none; font-size: 12px; cursor: pointer;
+      opacity: 0; transition: opacity 0.2s; padding: 2px 6px; border-radius: 4px;
+    }
+    .ai-bubble:hover .copy-btn { opacity: 0.7; }
+    .copy-btn:hover { opacity: 1 !important; background: rgba(0,0,0,0.05); }
+
+    /* ===== 停止栏 ===== */
+    .stop-bar {
+      display: flex; justify-content: center; padding: 8px; background: #fafafa;
+      border-top: 1px solid #eee; flex-shrink: 0;
+    }
+    .stop-btn {
+      padding: 8px 20px; background: #ff6b6b; color: white; border: none;
+      border-radius: 20px; font-size: 14px; cursor: pointer; transition: background 0.2s;
+    }
+    .stop-btn:hover { background: #ee5a5a; }
+    .send-btn.stop-send { background: #ff6b6b; }
+
+    /* ===== 打字指示器 ===== */
+    .typing-bubble { padding: 16px 20px; }
+    .typing-dots { display: flex; gap: 6px; }
+    .typing-dots span {
+      width: 8px; height: 8px; border-radius: 50%; background: #ccc;
+      animation: typing 1.4s infinite ease-in-out;
+    }
+    .typing-dots span:nth-child(2) { animation-delay: 0.2s; }
+    .typing-dots span:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes typing {
+      0%, 60%, 100% { transform: translateY(0); opacity: 0.4; }
+      30% { transform: translateY(-8px); opacity: 1; }
+    }
+
+    /* ===== 错误提示 ===== */
+    .chat-error {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 10px 16px; background: #fff3f3; color: #d32f2f;
+      font-size: 14px; border-top: 1px solid #ffcdd2; flex-shrink: 0;
+    }
+    .chat-error button { background: none; border: none; color: #d32f2f; cursor: pointer; font-size: 16px; }
+
+    /* ===== 输入区域 ===== */
+    .input-area {
+      display: flex; gap: 10px; padding: 14px 20px; background: white;
+      border-top: 1px solid #eee; flex-shrink: 0;
+    }
+    .input-area textarea {
+      flex: 1; padding: 12px 16px; border: 2px solid #e8e8e8; border-radius: 12px;
+      font-size: 15px; font-family: inherit; resize: none; outline: none;
+      transition: border-color 0.2s; max-height: 120px;
+    }
+    .input-area textarea:focus { border-color: #667eea; }
+    .input-area textarea:disabled { background: #f5f5f5; }
+    .send-btn {
+      width: 46px; height: 46px; border-radius: 50%;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      color: white; border: none; font-size: 20px; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      transition: transform 0.2s, opacity 0.2s; flex-shrink: 0; align-self: flex-end;
+    }
+    .send-btn:hover:not(:disabled) { transform: scale(1.05); }
+    .send-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    /* ===== 响应式 ===== */
+    @media (max-width: 600px) {
+      .app-container { padding: 0; }
+      .chat-panel { height: 100vh; max-height: 100vh; border-radius: 0; }
+      .bubble { max-width: 85%; }
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script>
+    // ==================== Dify API 配置 ====================
+    const API_BASE_URL = 'https://api.dify.ai/v1';
+    const API_KEY = 'YOUR_DIFY_API_KEY';
+
+    // ==================== API 服务 ====================
+    async function sendChatMessage({ query, conversationId, user, signal, onMessage, onComplete, onError }) {
+      try {
+        const response = await fetch(`${API_BASE_URL}/chat-messages`, {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${API_KEY}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            inputs: {},
+            query,
+            response_mode: 'streaming',
+            conversation_id: conversationId || undefined,
+            user,
+          }),
+          signal,
+        });
+
+        if (!response.ok) {
+          const errorData = await response.json().catch(() => ({}));
+          throw new Error(errorData.message || `HTTP Error: ${response.status}`);
+        }
+
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let newConversationId = conversationId;
+        let fullAnswer = '';
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() || '';
+
+          for (const line of lines) {
+            if (line.startsWith('data: ')) {
+              const jsonStr = line.slice(6).trim();
+              if (!jsonStr) continue;
+
+              try {
+                const data = JSON.parse(jsonStr);
+                if (data.conversation_id) newConversationId = data.conversation_id;
+
+                switch (data.event) {
+                  case 'agent_message':
+                  case 'message':
+                    if (data.answer) {
+                      fullAnswer += data.answer;
+                      onMessage?.(data.answer, fullAnswer, newConversationId);
+                    }
+                    break;
+                  case 'message_end':
+                    onComplete?.(fullAnswer, newConversationId, data.metadata);
+                    return;
+                  case 'error':
+                    onError?.(new Error(data.message || 'Unknown error'));
+                    return;
+                }
+              } catch (e) { /* ignore parse errors */ }
+            }
+          }
+        }
+        onComplete?.(fullAnswer, newConversationId);
+      } catch (error) {
+        onError?.(error);
+      }
+    }
+
+    async function getConversationMessages(conversationId, user) {
+      const response = await fetch(
+        `${API_BASE_URL}/messages?conversation_id=${conversationId}&user=${user}`,
+        {
+          method: 'GET',
+          headers: { 'Authorization': `Bearer ${API_KEY}`, 'Content-Type': 'application/json' },
+        }
+      );
+      if (!response.ok) throw new Error(`HTTP Error: ${response.status}`);
+      return await response.json();
+    }
+
+    async function getConversations(user, limit) {
+      const response = await fetch(
+        `${API_BASE_URL}/conversations?user=${user}&limit=${limit}`,
+        {
+          method: 'GET',
+          headers: { 'Authorization': `Bearer ${API_KEY}`, 'Content-Type': 'application/json' },
+        }
+      );
+      if (!response.ok) throw new Error(`HTTP Error: ${response.status}`);
+      return await response.json();
+    }
+
+    // ==================== 应用状态 ====================
+    const USER_ID = 'web-user-001';
+    let state = {
+      conversationId: localStorage.getItem('dify_conversation_id') || '',
+      messages: [],
+      streamingContent: '',
+      isStreaming: false,
+      error: null,
+      sidebarOpen: false,
+      conversations: [],
+      sidebarLoading: false,
+      sidebarError: null,
+    };
+    let abortController = null;
+
+    // ==================== DOM 引用 ====================
+    const root = document.getElementById('root');
+
+    // ==================== 渲染函数 ====================
+    function render() {
+      const { conversationId, messages, streamingContent, isStreaming, error, sidebarOpen, conversations, sidebarLoading, sidebarError } = state;
+
+      const showWelcome = messages.length === 0 && !isStreaming;
+
+      root.innerHTML = `
+        <div class="app-container">
+          <button class="sidebar-toggle" onclick="toggleSidebar()" title="对话历史">☰</button>
+
+          ${sidebarOpen ? `<div class="sidebar-overlay" onclick="toggleSidebar()"></div>` : ''}
+
+          <div class="conversation-sidebar ${sidebarOpen ? 'open' : ''}">
+            <div class="sidebar-header">
+              <h3>对话历史</h3>
+              <button class="sidebar-close" onclick="toggleSidebar()">✕</button>
+            </div>
+            <button class="sidebar-new-chat" onclick="newChat()">+ 新对话</button>
+            <div class="sidebar-list">
+              ${sidebarLoading ? '<div class="sidebar-loading">加载中...</div>' : ''}
+              ${sidebarError ? `<div class="sidebar-error">加载失败: ${sidebarError}<button onclick="loadConversations()">重试</button></div>` : ''}
+              ${!sidebarLoading && !sidebarError && conversations.length === 0 ? '<div class="sidebar-empty">暂无对话历史</div>' : ''}
+              ${conversations.map(conv => `
+                <div class="sidebar-item ${conv.id === conversationId ? 'active' : ''}" onclick="selectConversation('${conv.id}')">
+                  <div class="sidebar-item-icon">💬</div>
+                  <div class="sidebar-item-content">
+                    <div class="sidebar-item-name">${escapeHtml(conv.name || '新对话')}</div>
+                    <div class="sidebar-item-preview">${escapeHtml(conv.last_message || '暂无消息')}</div>
+                  </div>
+                  <div class="sidebar-item-time">${conv.updated_at ? new Date(conv.updated_at * 1000).toLocaleDateString() : ''}</div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+
+          <div class="chat-panel">
+            <div class="chat-header">
+              <h2>🤖 Dify ChatBot</h2>
+              <div class="header-actions">
+                ${conversationId ? `<span class="conv-badge">会话: ${conversationId.substring(0, 8)}...</span>` : ''}
+                <button class="new-chat-btn" onclick="clearChat()" title="清空聊天">🗑️</button>
+                <button class="new-chat-btn" onclick="newChat()">+ 新对话</button>
+              </div>
+            </div>
+
+            <div class="messages-container" id="messagesContainer">
+              ${showWelcome ? `
+                <div class="welcome-message">
+                  <div class="welcome-icon">🤖</div>
+                  <h3>欢迎使用 Dify ChatBot</h3>
+                  <p>我是你的 AI 助手，有什么可以帮你的吗？</p>
+                  <div class="suggestions">
+                    <button onclick="quickSend('你好，请介绍一下你自己')">介绍一下你自己</button>
+                    <button onclick="quickSend('帮我写一段代码')">帮我写代码</button>
+                    <button onclick="quickSend('今天天气怎么样')">聊聊天气</button>
+                  </div>
+                </div>
+              ` : ''}
+
+              ${messages.map(msg => `
+                <div class="message-row ${msg.isUser ? 'user' : 'ai'}">
+                  <div class="avatar">${msg.isUser ? '👤' : '🤖'}</div>
+                  <div class="bubble ${msg.isUser ? 'user-bubble' : 'ai-bubble'}">
+                    <div class="bubble-content">${escapeHtml(msg.content)}</div>
+                    <div class="bubble-footer">
+                      <span style="font-size:11px;opacity:0.6;">${msg.time}</span>
+                      ${!msg.isUser ? `<button class="copy-btn" onclick="copyText('${escapeAttr(msg.content)}')">📋</button>` : ''}
+                    </div>
+                  </div>
+                </div>
+              `).join('')}
+
+              ${isStreaming && streamingContent ? `
+                <div class="message-row ai">
+                  <div class="avatar">🤖</div>
+                  <div class="bubble ai-bubble">
+                    <div class="bubble-content" id="streamingContent">${escapeHtml(streamingContent)}</div>
+                  </div>
+                </div>
+              ` : ''}
+
+              ${isStreaming && !streamingContent ? `
+                <div class="message-row ai">
+                  <div class="avatar">🤖</div>
+                  <div class="bubble ai-bubble typing-bubble">
+                    <div class="typing-dots"><span></span><span></span><span></span></div>
+                  </div>
+                </div>
+              ` : ''}
+
+              <div id="messagesEnd"></div>
+            </div>
+
+            ${isStreaming ? `
+              <div class="stop-bar">
+                <button class="stop-btn" onclick="stopGeneration()">⏹ 停止生成</button>
+              </div>
+            ` : ''}
+
+            ${error ? `
+              <div class="chat-error">
+                ⚠️ ${escapeHtml(error)}
+                <button onclick="clearError()">✕</button>
+              </div>
+            ` : ''}
+
+            <div class="input-area">
+              <textarea
+                id="messageInput"
+                placeholder="${isStreaming ? 'AI 正在回复...' : '输入消息... (Enter 发送, Shift+Enter 换行)'}"
+                ${isStreaming ? 'disabled' : ''}
+                rows="1"
+              ></textarea>
+              ${isStreaming ? `
+                <button class="send-btn stop-send" onclick="stopGeneration()" title="停止">⏹</button>
+              ` : `
+                <button class="send-btn" id="sendButton" onclick="sendMessage()" disabled title="发送">➤</button>
+              `}
+            </div>
+          </div>
+        </div>
+      `;
+
+      // 绑定事件
+      const input = document.getElementById('messageInput');
+      const sendBtn = document.getElementById('sendButton');
+
+      if (input) {
+        input.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            sendMessage();
+          }
+        });
+        input.addEventListener('input', () => {
+          if (sendBtn) sendBtn.disabled = !input.value.trim();
+        });
+      }
+
+      // 滚动到底部
+      const end = document.getElementById('messagesEnd');
+      if (end) end.scrollIntoView({ behavior: 'smooth' });
+    }
+
+    // ==================== 工具函数 ====================
+    function escapeHtml(text) {
+      const div = document.createElement('div');
+      div.textContent = text;
+      return div.innerHTML;
+    }
+
+    function escapeAttr(text) {
+      return text.replace(/'/g, "\\'").replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function persistConversationId() {
+      if (state.conversationId) {
+        localStorage.setItem('dify_conversation_id', state.conversationId);
+      } else {
+        localStorage.removeItem('dify_conversation_id');
+      }
+    }
+
+    // ==================== 动作函数 ====================
+    window.toggleSidebar = function() {
+      state.sidebarOpen = !state.sidebarOpen;
+      if (state.sidebarOpen) loadConversations();
+      render();
+    };
+
+    window.clearError = function() {
+      state.error = null;
+      render();
+    };
+
+    window.quickSend = function(text) {
+      const input = document.getElementById('messageInput');
+      if (input) {
+        input.value = text;
+        input.focus();
+      }
+    };
+
+    window.copyText = function(text) {
+      navigator.clipboard.writeText(text).then(() => {
+        // Could show toast here
+      }).catch(() => {});
+    };
+
+    window.clearChat = function() {
+      if (abortController) { abortController.abort(); abortController = null; }
+      state.messages = [];
+      state.streamingContent = '';
+      state.isStreaming = false;
+      state.error = null;
+      render();
+    };
+
+    window.newChat = function() {
+      if (abortController) { abortController.abort(); abortController = null; }
+      state.conversationId = '';
+      state.messages = [];
+      state.streamingContent = '';
+      state.isStreaming = false;
+      state.error = null;
+      state.sidebarOpen = false;
+      persistConversationId();
+      render();
+      setTimeout(() => {
+        const input = document.getElementById('messageInput');
+        if (input) input.focus();
+      }, 100);
+    };
+
+    window.stopGeneration = function() {
+      if (abortController) {
+        abortController.abort();
+        abortController = null;
+      }
+      if (state.streamingContent) {
+        state.messages = [...state.messages, {
+          id: Date.now().toString(),
+          content: state.streamingContent,
+          isUser: false,
+          time: new Date().toLocaleTimeString(),
+        }];
+      }
+      state.streamingContent = '';
+      state.isStreaming = false;
+      render();
+    };
+
+    window.sendMessage = async function() {
+      const input = document.getElementById('messageInput');
+      if (!input) return;
+      const text = input.value.trim();
+      if (!text || state.isStreaming) return;
+
+      state.error = null;
+      state.messages = [...state.messages, {
+        id: Date.now().toString(),
+        content: text,
+        isUser: true,
+        time: new Date().toLocaleTimeString(),
+      }];
+      input.value = '';
+      state.isStreaming = true;
+      state.streamingContent = '';
+      render();
+
+      abortController = new AbortController();
+      const currentAbort = abortController;
+
+      await sendChatMessage({
+        query: text,
+        conversationId: state.conversationId,
+        user: USER_ID,
+        signal: currentAbort.signal,
+        onMessage: (chunk, fullAnswer, newConvId) => {
+          state.streamingContent = fullAnswer;
+          if (newConvId && newConvId !== state.conversationId) {
+            state.conversationId = newConvId;
+            persistConversationId();
+          }
+          // 流式更新：只更新流式内容区域，避免整页刷新
+          const el = document.getElementById('streamingContent');
+          if (el) {
+            el.textContent = fullAnswer;
+          } else {
+            render();
+          }
+          document.getElementById('messagesEnd')?.scrollIntoView({ behavior: 'smooth' });
+        },
+        onComplete: (fullAnswer, newConvId) => {
+          state.messages = [...state.messages, {
+            id: (Date.now() + 1).toString(),
+            content: fullAnswer || state.streamingContent,
+            isUser: false,
+            time: new Date().toLocaleTimeString(),
+          }];
+          state.streamingContent = '';
+          state.isStreaming = false;
+          abortController = null;
+          if (newConvId && newConvId !== state.conversationId) {
+            state.conversationId = newConvId;
+            persistConversationId();
+          }
+          render();
+        },
+        onError: (err) => {
+          if (err.name !== 'AbortError') {
+            state.error = err.message;
+          }
+          state.isStreaming = false;
+          state.streamingContent = '';
+          abortController = null;
+          render();
+        },
+      });
+    };
+
+    window.loadConversations = async function() {
+      state.sidebarLoading = true;
+      state.sidebarError = null;
+      render();
+      try {
+        const result = await getConversations(USER_ID, 20);
+        state.conversations = result.data || [];
+      } catch (err) {
+        state.sidebarError = err.message;
+      } finally {
+        state.sidebarLoading = false;
+        render();
+      }
+    };
+
+    window.selectConversation = async function(convId) {
+      state.sidebarOpen = false;
+      state.conversationId = convId;
+      persistConversationId();
+      state.messages = [];
+      state.error = null;
+      render();
+
+      try {
+        const result = await getConversationMessages(convId, USER_ID);
+        const msgs = (result.data || []).map(msg => ({
+          id: msg.id,
+          content: msg.answer || msg.query,
+          isUser: !!msg.query,
+          time: new Date(msg.created_at * 1000).toLocaleTimeString(),
+        }));
+        state.messages = msgs;
+      } catch (err) {
+        console.error('Failed to load messages:', err);
+      }
+      render();
+    };
+
+    // ==================== 初始化 ====================
+    render();
+  </script>
+</body>
+</html>
